@@ -1,121 +1,483 @@
 import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 void main() {
-  runApp(const MyApp());
+  runApp(const QuizPro());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class QuizPro extends StatelessWidget {
+  const QuizPro({super.key});
 
-  // This widget is the root of your application.
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
-      ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
+      title: 'QuizPro',
+      home: const CategorieScreen(),
     );
   }
 }
 
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
+// ---------------- Classes ----------------
 
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
+class Categorie {
+  int id;
+  String nom;
+  String description;
+  Categorie({required this.id, required this.nom, required this.description});
 
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  factory Categorie.formJson(Map<String, dynamic> json) {
+    return Categorie(
+      id: json['idCat'],
+      nom: json['nom'] ?? '',
+      description: json['description'] ?? '',
+    );
+  }
 }
 
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
+class Quiz {
+  int id;
+  String titre;
+  String description;
+  int duree;
+  int idCat;
+  Quiz({
+    required this.id,
+    required this.titre,
+    required this.description,
+    required this.duree,
+    required this.idCat,
+  });
 
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
+  factory Quiz.formJson(Map<String, dynamic> json) {
+    return Quiz(
+      id: json['idQuiz'],
+      titre: json['titre'] ?? '',
+      description: json['description'] ?? '',
+      duree: json['duree'] ?? 0,
+      idCat: json['categorie'] == null ? 0 : json['categorie']['idCat'],
+    );
+  }
+}
+
+class Question {
+  int id;
+  String contenu;
+  String reponceCorrect;
+  Question({required this.id, required this.contenu, required this.reponceCorrect});
+
+  factory Question.formJson(Map<String, dynamic> json) {
+    return Question(
+      id: json['idQuest'],
+      contenu: json['contenu'] ?? '',
+      reponceCorrect: json['reponceCorrect'] ?? '',
+    );
+  }
+}
+
+// ---------------- API ----------------
+
+class ApiService {
+  static const String url = 'http://localhost:8081/api';
+
+  static Future<List<Categorie>> AllCategorie() async {
+    final response = await http.get(Uri.parse('$url/cat')).timeout(Duration(seconds: 10));
+    final data = jsonDecode(response.body);
+
+    final List<Categorie> categories = [];
+    for (var i in data) {
+      if (i['status'] == 'Acceptee') {
+        categories.add(Categorie.formJson(i));
+      }
+    }
+    return categories;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
-      ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
+  static Future<List<Quiz>> QuizParCategorie(int idCat) async {
+    final response = await http.get(Uri.parse('$url/quiz/listAccept')).timeout(Duration(seconds: 10));
+    final data = jsonDecode(response.body);
+
+    final List<Quiz> quizs = [];
+    for (var i in data) {
+      final q = Quiz.formJson(i);
+      if (q.idCat == idCat) {
+        quizs.add(q);
+      }
+    }
+    return quizs;
+  }
+
+  static Future<List<Question>> AllQuestion(int idQuiz) async {
+    final response = await http.get(Uri.parse('$url/ques/listQues/Quiz/$idQuiz')).timeout(Duration(seconds: 10));
+    final data = jsonDecode(response.body);
+
+    final List<Question> questions = [];
+    for (var i in data) {
+      questions.add(Question.formJson(i));
+    }
+    return questions;
+  }
+}
+
+// les quiz déjà passés : id du quiz => score
+Map<int, double> scores = {};
+
+// ---------------- Carte catégorie ----------------
+
+Widget buildCategorieCard(Categorie c, {VoidCallback? onTap}) {
+  return Card(
+    elevation: 4,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.all(12),
         child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Text('You have pushed the button this many times:'),
             Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
+              c.nom,
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+            ),
+            SizedBox(height: 8),
+            Text(
+              c.description,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+    ),
+  );
+}
+
+// ---------------- Écran 1 : les catégories ----------------
+
+class CategorieScreen extends StatefulWidget {
+  const CategorieScreen({super.key});
+
+  @override
+  State<CategorieScreen> createState() => _CategorieScreenState();
+}
+
+class _CategorieScreenState extends State<CategorieScreen> {
+  late Future<List<Categorie>> _futureCategories;
+
+  @override
+  void initState() {
+    super.initState();
+    _futureCategories = ApiService.AllCategorie();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Catégories')),
+      body: FutureBuilder(
+        future: _futureCategories,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.wifi_off, size: 64),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: () => setState(() {
+                      _futureCategories = ApiService.AllCategorie();
+                    }),
+                    icon: const Icon(Icons.refresh),
+                    label: Text('Réessayer'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final categories = snapshot.data ?? [];
+          return GridView.builder(
+            itemCount: categories.length,
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 220,
+                mainAxisExtent: 160,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12),
+            itemBuilder: (context, index) {
+              final c = categories[index];
+              return Padding(
+                padding: EdgeInsets.all(12),
+                child: buildCategorieCard(
+                  c,
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => QuizScreen(categorie: c)),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---------------- Écran 2 : les quiz d'une catégorie ----------------
+
+class QuizScreen extends StatefulWidget {
+  final Categorie categorie;
+  const QuizScreen({super.key, required this.categorie});
+
+  @override
+  State<QuizScreen> createState() => _QuizScreenState();
+}
+
+class _QuizScreenState extends State<QuizScreen> {
+  bool _dejaPasses = false;
+
+  late Future<List<Quiz>> _futureQuiz;
+
+  List<Quiz> _afficher(List<Quiz> l) =>
+      _dejaPasses ? l.where((q) => scores.containsKey(q.id)).toList() : l;
+
+  @override
+  void initState() {
+    super.initState();
+    _futureQuiz = ApiService.QuizParCategorie(widget.categorie.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.categorie.nom)),
+      body: Column(
+        children: [
+          SwitchListTile(
+            title: Text('Quiz déjà passés'),
+            value: _dejaPasses,
+            onChanged: (valeur) => setState(() => _dejaPasses = valeur),
+          ),
+          Expanded(
+            child: FutureBuilder(
+              future: _futureQuiz,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.wifi_off, size: 64),
+                        const SizedBox(height: 12),
+                        ElevatedButton.icon(
+                          onPressed: () => setState(() {
+                            _futureQuiz = ApiService.QuizParCategorie(widget.categorie.id);
+                          }),
+                          icon: const Icon(Icons.refresh),
+                          label: Text('Réessayer'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                final quizs = _afficher(snapshot.data ?? []);
+                return ListView.builder(
+                  itemCount: quizs.length,
+                  itemBuilder: (context, index) {
+                    final q = quizs[index];
+                    return Card(
+                      child: ListTile(
+                        title: Text(q.titre),
+                        subtitle: Text('${q.duree} min'),
+                        onTap: () async {
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (context) => DetailQuizScreen(quiz: q)),
+                          );
+                          setState(() {});
+                        },
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------- Écran 3 : détail du quiz ----------------
+
+class DetailQuizScreen extends StatelessWidget {
+  final Quiz quiz;
+  const DetailQuizScreen({super.key, required this.quiz});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(quiz.titre)),
+      body: ListView(
+        padding: EdgeInsets.all(16),
+        children: [
+          Text(quiz.titre, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
+          SizedBox(height: 10),
+          Text(quiz.description),
+          SizedBox(height: 10),
+          Text('Durée : ${quiz.duree} min'),
+          SizedBox(height: 10),
+          ElevatedButton(
+            onPressed: () async {
+              await Navigator.push(
+                context,
+                MaterialPageRoute(builder: (context) => QuestionScreen(quiz: quiz)),
+              );
+              if (context.mounted) Navigator.pop(context);
+            },
+            child: Text('Commencer'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------- Écran 4 : les questions une par une + score ----------------
+
+class QuestionScreen extends StatefulWidget {
+  final Quiz quiz;
+  const QuestionScreen({super.key, required this.quiz});
+
+  @override
+  State<QuestionScreen> createState() => _QuestionScreenState();
+}
+
+class _QuestionScreenState extends State<QuestionScreen> {
+  late Future<List<Question>> _futureQuestions;
+  final TextEditingController _controller = TextEditingController();
+  int _index = 0;
+  int _bonnes = 0;
+  bool _fin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _futureQuestions = ApiService.AllQuestion(widget.quiz.id);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _suivant(List<Question> questions) {
+    final q = questions[_index];
+    if (_controller.text.trim().toLowerCase() == q.reponceCorrect.trim().toLowerCase()) {
+      _bonnes++;
+    }
+    _controller.clear();
+
+    if (_index + 1 < questions.length) {
+      setState(() => _index++);
+    } else {
+      scores[widget.quiz.id] = _bonnes * 100 / questions.length;
+      setState(() => _fin = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.quiz.titre)),
+      body: FutureBuilder(
+        future: _futureQuestions,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.wifi_off, size: 64),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: () => setState(() {
+                      _futureQuestions = ApiService.AllQuestion(widget.quiz.id);
+                    }),
+                    icon: const Icon(Icons.refresh),
+                    label: Text('Réessayer'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final questions = snapshot.data ?? [];
+          if (questions.isEmpty) {
+            return Center(child: Text('Ce quiz ne contient aucune question'));
+          }
+
+          // page du score
+          if (_fin) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Votre score', style: TextStyle(fontSize: 18)),
+                  SizedBox(height: 10),
+                  Text('${scores[widget.quiz.id]!.round()} %',
+                      style: TextStyle(fontSize: 40, fontWeight: FontWeight.bold)),
+                  SizedBox(height: 10),
+                  Text('$_bonnes / ${questions.length} bonnes réponses'),
+                  SizedBox(height: 20),
+                  ElevatedButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: Text('Retour'),
+                  ),
+                ],
+              ),
+            );
+          }
+
+          // une question
+          final q = questions[_index];
+          return Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Question ${_index + 1} / ${questions.length}'),
+                SizedBox(height: 10),
+                Text(q.contenu, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                SizedBox(height: 10),
+                TextField(
+                  controller: _controller,
+                  decoration: InputDecoration(
+                    border: OutlineInputBorder(),
+                    labelText: 'Votre réponse',
+                  ),
+                ),
+                SizedBox(height: 10),
+                ElevatedButton(
+                  onPressed: () => _suivant(questions),
+                  child: Text(_index + 1 < questions.length ? 'Suivant' : 'Terminer'),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
